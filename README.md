@@ -4,7 +4,7 @@
 
 **🌐 線上版（免安裝）：https://songyi626.github.io/pl-peak-fitter/**
 
-網頁版為純 JavaScript，開啟即可使用、不需下載任何執行環境。擬合核心 `fitcore.js` 逐行移植自 SciPy `least_squares` 的 Trust Region Reflective 演算法（即 `curve_fit(..., bounds=...)` 的預設方法），模型、初始值與邊界都與桌面版相同。所有檔案只在本機瀏覽器處理，不會上傳到任何伺服器。
+網頁版為純 JavaScript，開啟即可使用、不需下載任何執行環境，也不依賴任何外部 CDN（Plotly、JSZip 已放在 `vendor/`），在限制對外連線的校園或公司網路也能使用。擬合核心 `fitcore.js` 逐行移植自 SciPy `least_squares` 的 Trust Region Reflective 演算法（即 `curve_fit(..., bounds=...)` 的預設方法），模型、初始值與邊界都與桌面版相同。所有檔案只在本機瀏覽器處理，不會上傳到任何伺服器。
 
 **與 SciPy 交叉驗證**（`tests/validate.py`，300 組隨機合成光譜，涵蓋 eV/nm、1–3 峰、三種峰型與各種鎖定組合）：300/300 組的殘差平方和與 SciPy 一致（相對差 < 10⁻⁶）；峰位置最大差 0.0013 meV（eV 模式）／0.0026 nm（nm 模式），FWHM 最大差 0.0036 meV／0.0010 nm，均遠小於顯示精度。
 
@@ -38,6 +38,7 @@ $$
 | `index.html` | 網頁版介面（Plotly 繪圖、JSZip 打包匯出） |
 | `fitcore.js` | 擬合核心（模型、前處理、SciPy TRF 移植） |
 | `tests/` | SciPy 參考實作與交叉驗證腳本 |
+| `vendor/` | Plotly.js 2.35.2、JSZip 3.10.1 (MIT) |
 | `desktop/spectral_fitter.py` | 原始 Tkinter 桌面版 |
 | `sample/` | 範例光譜 |
 
