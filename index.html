@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>量子點光譜擬合分析工具 · PL Peak Fitter</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root{
+    --bg:#f4f5f7; --panel:#fff; --ink:#1d2433; --muted:#6b7385; --line:#e2e5eb;
+    --accent:#2563eb; --ok:#16a34a; --warn:#f59e0b; --purple:#7c3aed; --red:#dc2626;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{font-family:-apple-system,"Segoe UI","Noto Sans TC","Microsoft JhengHei",Arial,sans-serif;
+       color:var(--ink);background:var(--bg);font-size:14px}
+  .app{display:grid;grid-template-columns:460px 1fr;height:100vh}
+  aside{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;padding:14px 18px 40px}
+  main{display:flex;flex-direction:column;min-width:0;padding:12px;gap:12px;overflow-y:auto}
+  h1{font-size:17px;margin:0 0 2px}
+  .sub{color:var(--muted);font-size:12px;margin-bottom:10px}
+  h2{font-size:14px;margin:18px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+  .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:5px 0}
+  label{white-space:nowrap}
+  input[type=number],input[type=text]{width:72px;padding:4px 5px;border:1px solid #cfd4dc;border-radius:5px;font:inherit}
+  input.sm{width:58px}
+  select{padding:4px;border:1px solid #cfd4dc;border-radius:5px;font:inherit}
+  button{font:inherit;border:1px solid #cfd4dc;background:#f2f3f5;border-radius:6px;padding:5px 10px;cursor:pointer}
+  button:hover:not(:disabled){filter:brightness(.95)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .btn{color:#fff;border:none;font-weight:600;padding:8px 10px}
+  .b-ok{background:var(--ok)} .b-warn{background:var(--warn);color:#222} .b-blue{background:var(--accent)} .b-purple{background:var(--purple)}
+  .b-yellow{background:#fde047;border-color:#e6c800}
+  .wide{width:100%}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .peak{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0}
+  .peak.off{opacity:.4;pointer-events:none}
+  .peak-title{font-weight:600;display:flex;align-items:center;gap:6px}
+  .dot{width:10px;height:10px;border-radius:50%;display:inline-block}
+  .pick{color:var(--red);border-color:#f3b4b4;background:#fff5f5;padding:3px 7px}
+  .pick.active{background:var(--red);color:#fff}
+  .muted{color:var(--muted)} .small{font-size:12px}
+  .unit-sw label{font-weight:600}
+  .file-name{font-size:12px;color:var(--muted);word-break:break-all}
+  #result{white-space:pre-wrap;font-family:Consolas,"Courier New",monospace;font-size:12.5px;background:#f8f9fa;
+          border:1px solid var(--line);border-radius:6px;padding:8px;min-height:120px;margin:0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px}
+  #plot{height:calc(100vh - 24px);min-height:480px}
+  #slopeCard{display:none} #slopePlot{height:520px}
+  .checks{display:grid;grid-template-columns:repeat(3,1fr);gap:2px 6px}
+  #loader{position:fixed;inset:0;background:rgba(244,245,247,.92);display:flex;align-items:center;justify-content:center;z-index:9;flex-direction:column;gap:10px}
+  .spin{width:34px;height:34px;border:4px solid #d6dbe4;border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite}
+  @keyframes r{to{transform:rotate(360deg)}}
+  .drop{border:2px dashed #cfd4dc;border-radius:8px;padding:10px;text-align:center;color:var(--muted);cursor:pointer}
+  .drop.hover{border-color:var(--accent);background:#eef3ff}
+  .progress{height:6px;background:#eceef2;border-radius:3px;overflow:hidden;display:none;margin-top:6px}
+  .progress>div{height:100%;width:0;background:var(--purple);transition:width .2s}
+  footer{font-size:11px;color:var(--muted);margin-top:18px}
+  @media (max-width:900px){.app{grid-template-columns:1fr;height:auto}aside{border-right:none}#plot{height:70vh}}
+</style>
+</head>
+<body>
+<div id="loader"><div class="spin"></div><div id="loaderMsg">正在載入 Python 運算引擎 (Pyodide + SciPy)…<br><span class="small muted">首次開啟約需 10–30 秒，之後會使用瀏覽器快取</span></div></div>
+
+<div class="app">
+<aside>
+  <h1>量子點光譜擬合分析工具</h1>
+  <div class="sub">動態多峰 Pseudo-Voigt 擬合 · 互動選點 · 批次功率相依分析<br>所有運算都在你的瀏覽器內完成，檔案不會上傳。</div>
+
+  <div class="row unit-sw">
+    <span style="color:var(--red);font-weight:700">X 軸單位：</span>
+    <label><input type="radio" name="unit" value="eV" checked> 能量 (eV)</label>
+    <label><input type="radio" name="unit" value="nm"> 波長 (nm)</label>
+  </div>
+
+  <h2>1. 基準檔案與背景處理</h2>
+  <div class="drop" id="drop">拖曳光譜檔到這裡，或 <b>點擊選擇</b> (.txt / .csv，第一欄波長 nm、第二欄強度)</div>
+  <input type="file" id="fileMain" accept=".txt,.csv,.dat,text/plain" hidden>
+  <div class="row"><span class="file-name" id="fileName">尚未選擇檔案</span>
+    <button id="btnSample" class="small" style="margin-left:auto">載入範例光譜</button></div>
+  <div class="row">
+    <span>扣除背景：</span>
+    <button data-need="data" id="btnBgMin">最小值</button>
+    <input type="number" id="bgManual" class="sm" value="0">
+    <button data-need="data" id="btnBgManual">扣除</button>
+    <button data-need="data" id="btnBgFile" class="b-yellow">匯入背景</button>
+    <button data-need="data" id="btnBgReset">還原</button>
+    <input type="file" id="fileBg" accept=".txt,.csv,.dat,text/plain" hidden>
+  </div>
+  <div class="small muted" id="bgState">背景：未扣除</div>
+
+  <h2>2. 峰值與範圍設定 <span class="muted small">(通用於批次)</span></h2>
+  <div class="row"><b>擬合峰數：</b>
+    <label><input type="radio" name="npk" value="1"> 1 峰</label>
+    <label><input type="radio" name="npk" value="2"> 2 峰</label>
+    <label><input type="radio" name="npk" value="3" checked> 3 峰</label>
+  </div>
+
+  <div class="peak" id="pk1">
+    <div class="peak-title"><span class="dot" style="background:#1f77b4"></span>激子 (X)</div>
+    <div class="row">位置 <input type="number" step="any" id="ex_c">
+      <button class="pick" data-pick="ex" title="在圖上點選位置">📍 點選</button>
+      <label><input type="checkbox" id="fix_ex"> 鎖</label>
+      寬度 <input type="number" step="any" id="ex_w" class="sm">
+      <label><input type="checkbox" id="fix_ex_w"> 鎖</label></div>
+    <div class="row">峰型 <select id="ex_profile"></select></div>
+  </div>
+  <div class="peak" id="pk2">
+    <div class="peak-title"><span class="dot" style="background:#2ca02c"></span>雙激子 (XX)</div>
+    <div class="row">位置 <input type="number" step="any" id="bx_c">
+      <button class="pick" data-pick="bx">📍 點選</button>
+      <label><input type="checkbox" id="fix_bx"> 鎖</label>
+      寬度 <input type="number" step="any" id="bx_w" class="sm">
+      <label><input type="checkbox" id="fix_bx_w"> 鎖</label></div>
+    <div class="row">峰型 <select id="bx_profile"></select></div>
+  </div>
+  <div class="peak" id="pk3">
+    <div class="peak-title"><span class="dot" style="background:#ff7f0e"></span>第三峰 (P3)</div>
+    <div class="row">位置 <input type="number" step="any" id="p3_c">
+      <button class="pick" data-pick="p3">📍 點選</button>
+      <label><input type="checkbox" id="fix_p3"> 鎖</label>
+      寬度 <input type="number" step="any" id="p3_w" class="sm">
+      <label><input type="checkbox" id="fix_p3_w"> 鎖</label></div>
+    <div class="row">峰型 <select id="p3_profile"></select></div>
+  </div>
+
+  <div class="row"><span id="lblW">寬度全局邊界 (eV)：</span>
+    <input type="number" step="any" id="w_min" class="sm"> ~ <input type="number" step="any" id="w_max" class="sm"></div>
+  <div class="row" id="rowBe"><span id="lblBe">XX 結合能邊界 (meV)：</span>
+    <input type="number" step="any" id="be_min" class="sm"> ~ <input type="number" step="any" id="be_max" class="sm"></div>
+
+  <div class="grid2" style="margin-top:10px">
+    <button data-need="data" id="btnPreview" class="btn b-warn">預覽手動設定</button>
+    <button data-need="data" id="btnFit" class="btn b-ok">自動尋找最佳解</button>
+  </div>
+
+  <h2>3. 圖形顯示設定</h2>
+  <div class="checks">
+    <label><input type="checkbox" data-show="info" checked> 左上資訊窗</label>
+    <label><input type="checkbox" data-show="raw" checked> 原始數據</label>
+    <label><input type="checkbox" data-show="fit" checked> 總擬合線</label>
+    <label><input type="checkbox" data-show="bg" checked> 背景線</label>
+    <label><input type="checkbox" data-show="p1" checked> X 峰 (P1)</label>
+    <label id="lblShowP2"><input type="checkbox" data-show="p2" checked> XX 峰 (P2)</label>
+    <label id="lblShowP3"><input type="checkbox" data-show="p3" checked> P3 峰 (P3)</label>
+  </div>
+  <div class="row" style="margin-top:8px">自訂 X 軸範圍：
+    <input type="number" step="any" id="x_min" class="sm"> ~ <input type="number" step="any" id="x_max" class="sm">
+    <button id="btnRange">套用</button><button id="btnRangeAuto">自動全景</button></div>
+
+  <h2>4. 匯出與批次</h2>
+  <button id="btnExport" class="btn b-blue wide" disabled>匯出目前單檔數據與報告 (.zip)</button>
+  <div class="row" style="margin-top:8px"><label style="color:var(--accent)"><input type="checkbox" id="calcSlope" checked> 自動從檔名擷取功率並計算斜率</label></div>
+  <button id="btnBatch" class="btn b-purple wide">★ 批次動態擬合、算斜率並匯出 ★</button>
+  <input type="file" id="fileBatch" accept=".txt,.csv,.dat,text/plain" multiple hidden>
+  <div class="progress" id="prog"><div></div></div>
+
+  <h2>5. 擬合結果</h2>
+  <pre id="result">請先匯入光譜檔案。</pre>
+
+  <footer>Song-Yi Chan · MIT License · 擬合引擎：SciPy <code>curve_fit</code> (Pyodide)</footer>
+</aside>
+
+<main>
+  <div class="card"><div id="plot"></div></div>
+  <div class="card" id="slopeCard"><div id="slopePlot"></div></div>
+</main>
+</div>
+
+<script>
+"use strict";
+// ============================ Python 橋接 ============================
+const PEAK_NAMES = ["Exciton (X)", "Biexciton (XX)", "Peak 3 (P3)"];
+const PEAK_SHORT = ["X", "XX", "P3"];
+const COLORS = ["#1f77b4", "#2ca02c", "#ff7f0e"];
+const FILL = ["rgba(31,119,180,A)", "rgba(44,160,44,A)", "rgba(255,127,14,A)"];
+const DEFAULTS = {
+  eV: {ex_c:2.366, ex_w:0.03, bx_c:2.296, bx_w:0.03, p3_c:2.280, p3_w:0.04, w_min:0.01, w_max:0.10, be_min:20, be_max:70},
+  nm: {ex_c:524.1, ex_w:6.6, bx_c:540.0, bx_w:7.0, p3_c:543.8, p3_w:9.0, w_min:1.0, w_max:25.0, be_min:5.0, be_max:25.0},
+};
+
+let pyCall = null;
+// 開發測試用：?api=http://localhost:PORT 時改呼叫本機 CPython 伺服器 (只接受 localhost)
+const apiParam = new URLSearchParams(location.search).get("api");
+const devApi = apiParam && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(apiParam) ? apiParam : null;
+
+async function initPython() {
+  if (devApi) {
+    pyCall = async (name, args) => (await fetch(`${devApi}/${name}`, {method:"POST", body: JSON.stringify(args)})).text();
+    return;
+  }
+  const s = document.createElement("script");
+  s.src = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js";
+  await new Promise((ok, err) => { s.onload = ok; s.onerror = () => err(new Error("無法載入 Pyodide")); document.head.appendChild(s); });
+  const pyodide = await loadPyodide();
+  await pyodide.loadPackage(["numpy", "scipy"]);
+  const code = await (await fetch("fitter.py", {cache: "no-cache"})).text();
+  pyodide.runPython(code);
+  const fn = pyodide.globals.get("call");
+  pyCall = async (name, args) => fn(name, JSON.stringify(args));
+}
+async function py(name, args) {
+  const out = JSON.parse(await pyCall(name, args));
+  if (out && out.error) throw new Error(out.error);
+  return out;
+}
+
+// ============================ 狀態 ============================
+const $ = id => document.getElementById(id);
+const S = {
+  raw: null, fileName: null,         // 原始檔 (x 為 nm)
+  bg: {mode: "none", value: 0, bg_x: null, bg_y: null, name: null},
+  x: null, y: null, original: null,  // 目前單位下排序、扣背景後
+  fit: null,                         // 最近一次最佳化結果
+  last: null,                        // {res, isPreview, title, r2}
+  pick: null,
+};
+const unit = () => document.querySelector('input[name=unit]:checked').value;
+const numPeaks = () => +document.querySelector('input[name=npk]:checked').value;
+const show = k => document.querySelector(`[data-show=${k}]`).checked;
+const log = msg => { $("result").textContent = msg; };
+
+// ============================ 介面初始化 ============================
+for (const id of ["ex_profile", "bx_profile", "p3_profile"]) {
+  $(id).innerHTML = `<option value="pv">自動混合 (Pseudo-Voigt)</option>
+    <option value="gaussian">純高斯 (Gaussian)</option><option value="lorentzian">純洛倫茲 (Lorentzian)</option>`;
+}
+function setDefaults(u) {
+  for (const [k, v] of Object.entries(DEFAULTS[u])) $(k).value = v;
+  $("lblW").textContent = `寬度全局邊界 (${u})：`;
+  $("lblBe").textContent = u === "eV" ? "XX 結合能邊界 (meV)：" : "XX 波長位移邊界 (nm)：";
+  $("x_min").value = ""; $("x_max").value = "";
+}
+function updatePeakUI() {
+  const n = numPeaks();
+  $("pk2").classList.toggle("off", n < 2);
+  $("rowBe").classList.toggle("off", n < 2); $("rowBe").style.opacity = n < 2 ? .4 : 1;
+  $("pk3").classList.toggle("off", n < 3);
+  $("lblShowP2").style.opacity = n < 2 ? .4 : 1; $("lblShowP3").style.opacity = n < 3 ? .4 : 1;
+}
+function refreshButtons() {
+  document.querySelectorAll("[data-need=data]").forEach(b => b.disabled = !S.x);
+  $("btnExport").disabled = !S.fit;
+}
+setDefaults("eV"); updatePeakUI(); refreshButtons();
+
+function readParams() {
+  const p = {num_peaks: numPeaks(), unit: unit()};
+  for (const k of ["ex_c","ex_w","bx_c","bx_w","p3_c","p3_w","w_min","w_max","be_min","be_max"]) {
+    const v = parseFloat($(k).value);
+    const needed = !(k.startsWith("bx") || k.startsWith("be")) || p.num_peaks >= 2;
+    const needed3 = !k.startsWith("p3") || p.num_peaks === 3;
+    if (Number.isNaN(v) && needed && needed3) throw new Error("設定值欄位中包含非數字字元或空白！");
+    p[k] = Number.isNaN(v) ? 0 : v;
+  }
+  for (const k of ["fix_ex","fix_ex_w","fix_bx","fix_bx_w","fix_p3","fix_p3_w"]) p[k] = $(k).checked;
+  for (const k of ["ex_profile","bx_profile","p3_profile"]) p[k] = $(k).value;
+  return p;
+}
+
+// ============================ 繪圖 ============================
+const fmtE = v => v.toFixed(4), fmtN = v => v.toFixed(2);
+function xRange(u, x) {
+  const a = parseFloat($("x_min").value), b = parseFloat($("x_max").value);
+  if (!Number.isNaN(a) && !Number.isNaN(b)) return [a, b];
+  const span = u === "eV" ? 0.05 : 20;
+  return [Math.min(...x) - span, Math.max(...x) + span];
+}
+function baseLayout(title) {
+  const u = unit();
+  return {
+    title: {text: title, font: {size: 17}},
+    xaxis: {title: {text: u === "eV" ? "Energy (eV)" : "Wavelength (nm)"}, range: S.x ? xRange(u, S.x) : undefined,
+            showline: true, mirror: true, ticks: "outside", linecolor: "#333", zeroline: false},
+    yaxis: {title: {text: "PL Intensity (a.u.)"}, showline: true, mirror: true, ticks: "outside", linecolor: "#333", zeroline: false},
+    legend: {x: 0.99, y: 0.99, xanchor: "right", bgcolor: "rgba(255,255,255,.85)", bordercolor: "#ccc", borderwidth: 1},
+    margin: {l: 70, r: 20, t: 55, b: 60}, hovermode: "x", plot_bgcolor: "#fff", paper_bgcolor: "#fff",
+    font: {family: "Arial, 'Noto Sans TC', sans-serif"},
+  };
+}
+const plotCfg = {responsive: true, displaylogo: false, toImageButtonOptions: {format: "png", scale: 2, filename: "spectrum_fit"}};
+
+function drawRaw(suffix = "") {
+  S.last = null;
+  const traces = [];
+  if (S.x && show("raw")) traces.push({x: S.x, y: S.y, mode: "lines", name: "Raw Data", line: {color: "#000", width: 1.5}});
+  Plotly.react("plot", traces, baseLayout(S.x ? `Raw Data Preview ${suffix}` : "Spectrum Preview"), plotCfg);
+}
+
+function drawResult(res, isPreview, title = null, r2 = null) {
+  S.last = {res, isPreview, title, r2};
+  const u = unit(), traces = [], showPk = [show("p1"), show("p2"), show("p3")];
+  if (show("raw")) traces.push({x: S.x, y: S.y, mode: "lines", name: "Raw Data", line: {color: "#000", width: 1.5}});
+  res.components.forEach((comp, i) => {
+    if (!showPk[i]) return;
+    const xs = res.x_fit.concat([...res.x_fit].reverse());
+    const ys = comp.map(v => v + res.bg).concat(res.x_fit.map(() => res.bg));
+    traces.push({x: xs, y: ys, fill: "toself", mode: "lines", line: {width: 0, color: COLORS[i]},
+      fillcolor: FILL[i].replace("A", isPreview ? 0.12 : 0.3), name: PEAK_NAMES[i], showlegend: !isPreview, hoverinfo: "skip"});
+  });
+  if (show("fit")) traces.push({x: res.x_fit, y: res.total, mode: "lines", name: isPreview ? "Manual Guess" : "Optimized Fit",
+    line: {color: "red", width: 2, dash: isPreview ? "dash" : "solid"}});
+  if (show("bg")) traces.push({x: [res.x_fit[0], res.x_fit.at(-1)], y: [res.bg, res.bg], mode: "lines", name: "Background",
+    line: {color: "gray", dash: "dash", width: 1.2}, hoverinfo: "skip"});
+
+  const n = res.peaks.length;
+  const layout = baseLayout(title || (isPreview ? `Preview mode (${n} Peaks)` : `Spectral Fitting (${n} Peaks)`));
+  if (show("info")) {
+    const lines = ["Model: " + Array(n).fill("Pseudo-Voigt").join(" + ") + " + Const BG", "------------------"];
+    res.peaks.forEach((p, i) => {
+      if (u === "eV") lines.push(`${PEAK_SHORT[i]} peak = ${fmtE(p.c)} eV`, `${PEAK_SHORT[i]} peak FWHM = ${(p.w * 1000).toFixed(1)} meV`);
+      else lines.push(`${PEAK_SHORT[i]} peak = ${fmtN(p.c)} nm`, `${PEAK_SHORT[i]} peak FWHM = ${fmtN(p.w)} nm`);
+    });
+    if (r2 !== null) lines.push("------------------", `R² = ${r2.toFixed(4)}`);
+    layout.annotations = [{xref: "paper", yref: "paper", x: 0.01, y: 0.98, xanchor: "left", yanchor: "top", align: "left",
+      showarrow: false, text: lines.join("<br>"), bgcolor: "rgba(255,255,255,.85)", bordercolor: "gray", borderpad: 6, font: {size: 12}}];
+  }
+  return Plotly.react("plot", traces, layout, plotCfg);
+}
+function redraw() { if (S.last) drawResult(S.last.res, S.last.isPreview, S.last.title, S.last.r2); else drawRaw(); }
+
+// ============================ 資料處理 ============================
+async function readText(file) { return await file.text(); }
+async function preprocess(raw, u, bg) {
+  return py("preprocess", {raw_x: raw.raw_x, raw_y: raw.raw_y, unit: u, bg});
+}
+function bgArgs() { return {mode: S.bg.mode, value: S.bg.value, bg_x: S.bg.bg_x, bg_y: S.bg.bg_y}; }
+const BG_LABEL = {none: "未扣除", min: "已扣除最小值", manual: "已手動扣除", file: "已扣除背景光譜"};
+
+async function reprocess(suffix = "") {
+  if (!S.raw) return;
+  const d = await preprocess(S.raw, unit(), bgArgs());
+  S.x = d.x; S.y = d.y; S.original = d.original; S.fit = null;
+  let label = "背景：" + BG_LABEL[S.bg.mode];
+  if (S.bg.mode === "manual") label += ` (${S.bg.value})`;
+  if (S.bg.mode === "file") label += ` (${S.bg.name})`;
+  $("bgState").textContent = label;
+  refreshButtons(); drawRaw(suffix);
+}
+
+async function loadMain(name, text) {
+  try {
+    S.raw = await py("parse", {text}); S.fileName = name;
+    $("fileName").textContent = name;
+    await reprocess();
+    log("基準檔案匯入成功！\n可從上方選擇要擬合的單位與峰數，\n或按 📍 在圖上點選峰值位置。");
+  } catch (e) { alert("無法讀取檔案。\n錯誤詳情: " + e.message); }
+}
+
+// ============================ 事件 ============================
+$("drop").onclick = () => $("fileMain").click();
+$("fileMain").onchange = async e => { const f = e.target.files[0]; if (f) await loadMain(f.name, await readText(f)); e.target.value = ""; };
+["dragenter", "dragover"].forEach(t => $("drop").addEventListener(t, e => { e.preventDefault(); $("drop").classList.add("hover"); }));
+["dragleave", "drop"].forEach(t => $("drop").addEventListener(t, e => { e.preventDefault(); $("drop").classList.remove("hover"); }));
+$("drop").addEventListener("drop", async e => { const f = e.dataTransfer.files[0]; if (f) await loadMain(f.name, await readText(f)); });
+$("btnSample").onclick = async () => {
+  const t = await (await fetch("sample/example_spectrum.txt")).text();
+  await loadMain("example_spectrum.txt (範例)", t);
+};
+
+document.querySelectorAll('input[name=unit]').forEach(r => r.onchange = async () => { setDefaults(unit()); await reprocess(); });
+document.querySelectorAll('input[name=npk]').forEach(r => r.onchange = updatePeakUI);
+document.querySelectorAll('[data-show]').forEach(c => c.onchange = redraw);
+$("btnRange").onclick = redraw;
+$("btnRangeAuto").onclick = () => { $("x_min").value = ""; $("x_max").value = ""; redraw(); };
+
+$("btnBgMin").onclick = async () => {
+  S.bg.mode = "min"; await reprocess("(Background Subtracted)");
+  log(`已自動扣除最小值: ${Math.min(...S.original).toFixed(2)}。`);
+};
+$("btnBgManual").onclick = async () => {
+  const v = parseFloat($("bgManual").value); if (Number.isNaN(v)) return;
+  S.bg.mode = "manual"; S.bg.value = v; await reprocess(`(Background Subtracted: ${v})`); log(`已手動扣除: ${v.toFixed(2)}。`);
+};
+$("btnBgFile").onclick = () => $("fileBg").click();
+$("fileBg").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const d = await py("parse", {text: await readText(f)});
+    Object.assign(S.bg, {mode: "file", bg_x: d.raw_x, bg_y: d.raw_y, name: f.name});
+    await reprocess("(Background File Subtracted)");
+    log(`已成功匯入並扣除背景光譜！\n檔案: ${f.name}`);
+  } catch (err) { alert("背景載入錯誤：\n" + err.message); }
+};
+$("btnBgReset").onclick = async () => { S.bg.mode = "none"; await reprocess("(Restored to Original)"); log("已還原為原始數據。"); };
+
+// --- 互動選點 ---
+document.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => {
+  if (!S.x) { log("請先匯入光譜檔案。"); return; }
+  const same = S.pick === b.dataset.pick;
+  document.querySelectorAll("[data-pick]").forEach(x => x.classList.remove("active"));
+  S.pick = same ? null : b.dataset.pick;
+  if (S.pick) { b.classList.add("active"); log(`👉 請在右側圖表上點擊 ${S.pick.toUpperCase()} 峰的中心位置…`); }
+  $("plot").style.cursor = S.pick ? "crosshair" : "";
+});
+function bindPlotClick() {
+  $("plot").on("plotly_click", async ev => {
+    if (!S.pick || !ev.points || !ev.points.length) return;
+    const xv = ev.points[0].x, txt = unit() === "eV" ? xv.toFixed(4) : xv.toFixed(1);
+    $({ex: "ex_c", bx: "bx_c", p3: "p3_c"}[S.pick]).value = txt;
+    document.querySelectorAll("[data-pick]").forEach(x => x.classList.remove("active"));
+    S.pick = null; $("plot").style.cursor = "";
+    await preview(`✅ 已成功選取位置: ${txt}\n`);
+  });
+}
+
+async function preview(prefix = "") {
+  if (!S.x) return;
+  try {
+    const p = readParams();
+    const res = await py("preview", {x: S.x, y: S.y, params: p});
+    await drawResult(res, true);
+    log(`${prefix}【手動預覽模式】(${p.num_peaks} 峰, 單位: ${p.unit})\n虛線為您設定的起點，請點選「自動尋找最佳解」。`);
+  } catch (e) { alert("格式錯誤：" + e.message); }
+}
+$("btnPreview").onclick = () => preview();
+
+function fitSummary(res, u, n) {
+  let t = `=== 最佳化擬合完成 (${n} 峰) ===\n`;
+  res.peaks.forEach((p, i) => {
+    t += u === "eV"
+      ? `${PEAK_SHORT[i]} 峰: ${p.c.toFixed(4)} eV, FWHM: ${(p.w * 1000).toFixed(1)} meV, 面積: ${p.area.toFixed(1)}\n`
+      : `${PEAK_SHORT[i]} 峰: ${p.c.toFixed(2)} nm, FWHM: ${p.w.toFixed(2)} nm, 面積: ${p.area.toFixed(1)}\n`;
+  });
+  if (n >= 2) t += u === "eV" ? `XX結合能: ${((res.peaks[0].c - res.peaks[1].c) * 1000).toFixed(2)} meV\n`
+                              : `XX位移: ${(res.peaks[1].c - res.peaks[0].c).toFixed(2)} nm\n`;
+  return t + `背景常數: ${res.bg.toFixed(1)}\nR² 決定係數: ${res.r2.toFixed(4)}`;
+}
+$("btnFit").onclick = async () => {
+  if (!S.x) return;
+  let p; try { p = readParams(); } catch (e) { alert(e.message); return; }
+  log("擬合中…");
+  try {
+    const res = await py("fit", {x: S.x, y: S.y, params: p});
+    S.fit = {res, unit: p.unit, x: S.x.slice(), y: S.y.slice(), name: S.fileName};
+    refreshButtons();
+    await drawResult(res, false, null, res.r2);
+    log(fitSummary(res, p.unit, p.num_peaks));
+  } catch (e) { log("擬合失敗。"); alert("無法收斂或發生錯誤:\n" + e.message); }
+};
+
+// ============================ 匯出 ============================
+function download(blob, name) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const csvCell = v => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const csvRow = arr => arr.map(csvCell).join(",");
+const baseName = n => (n || "spectrum").replace(/\.[^.]+$/, "").replace(/[^\w一-鿿.\- ]+/g, "_");
+async function plotPng(div = "plot") {
+  const url = await Plotly.toImage(div, {format: "png", width: 1000, height: 850, scale: 1.5});
+  return url.split(",")[1];
+}
+
+$("btnExport").onclick = async () => {
+  const F = S.fit; if (!F) return;
+  const {res, unit: u} = F, n = res.peaks.length;
+  const header = ["Energy(eV)", "Wavelength(nm)", "Raw_Intensity", "Total_Fit", ...res.peaks.map((_, i) => `Peak${i + 1}_Fit`), "Background"];
+  const lines = [header.join(",")];
+  F.x.forEach((xv, j) => {
+    const comps = res.on_data.components.map(c => c[j]);
+    const total = res.bg + comps.reduce((a, b) => a + b, 0);
+    const e = u === "eV" ? xv : 1240 / xv, w = u === "eV" ? 1240 / xv : xv;
+    lines.push([e, w, F.y[j], total, ...comps, res.bg].map(v => v.toFixed(6)).join(","));
+  });
+  let rep = `=== 多峰擬合詳細報告 (${n} Peaks, 單位: ${u}) ===\n檔案: ${F.name}\n\n`;
+  res.peaks.forEach((p, i) => {
+    rep += u === "eV"
+      ? `【${PEAK_NAMES[i]}】\n  - 中心: ${p.c.toFixed(5)} eV\n  - 半高寬: ${(p.w * 1000).toFixed(2)} meV\n  - 面積: ${p.area.toFixed(2)}\n  - Lor佔比: ${(p.f * 100).toFixed(1)}%\n\n`
+      : `【${PEAK_NAMES[i]}】\n  - 中心: ${p.c.toFixed(2)} nm\n  - 半高寬: ${p.w.toFixed(2)} nm\n  - 面積: ${p.area.toFixed(2)}\n  - Lor佔比: ${(p.f * 100).toFixed(1)}%\n\n`;
+  });
+  if (n >= 2) rep += u === "eV" ? `【物理參數】\n  - XX 結合能: ${((res.peaks[0].c - res.peaks[1].c) * 1000).toFixed(2)} meV\n`
+                                : `【物理參數】\n  - XX 位移: ${(res.peaks[1].c - res.peaks[0].c).toFixed(2)} nm\n`;
+  rep += `  - 背景: ${res.bg.toFixed(2)}\n  - R²: ${res.r2.toFixed(4)}\n`;
+  const b = baseName(F.name), zip = new JSZip();
+  zip.file(`${b}_fit.csv`, lines.join("\n") + "\n");
+  zip.file(`${b}_fit_summary.txt`, rep);
+  zip.file(`${b}_fit.png`, await plotPng(), {base64: true});
+  download(await zip.generateAsync({type: "blob"}), `${b}_fit.zip`);
+  log("單筆資料、報告與圖檔已匯出 (.zip)。");
+};
+
+// ============================ 批次處理 ============================
+$("btnBatch").onclick = () => {
+  try { readParams(); } catch (e) { alert("介面參數有誤：" + e.message); return; }
+  $("fileBatch").click();
+};
+$("fileBatch").onchange = async e => {
+  const files = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+  e.target.value = ""; if (!files.length) return;
+  const p = readParams(), n = p.num_peaks, u = p.unit, calc = $("calcSlope").checked;
+  const zip = new JSZip(), plots = zip.folder("Plots");
+  const rows = [], slope = {P: [], A: Array.from({length: n}, () => [])};
+  let ok = 0;
+  $("prog").style.display = "block";
+  for (const [idx, f] of files.entries()) {
+    log(`正在處理 (${idx + 1}/${files.length}): ${f.name} …`);
+    $("prog").firstElementChild.style.width = `${(idx / files.length) * 100}%`;
+    let powerStr = "N/A", power = null;
+    if (calc) { const m = f.name.match(/\d+\.?\d*/g); if (m) { power = parseFloat(m.at(-1)); powerStr = String(power); } }
+    try {
+      const raw = await py("parse", {text: await readText(f)});
+      const d = await preprocess(raw, u, bgArgs());
+      const res = await py("fit", {x: d.x, y: d.y, params: p});
+      if (power !== null && res.peaks.every(pk => pk.area > 0)) {
+        slope.P.push(power); res.peaks.forEach((pk, i) => slope.A[i].push(pk.area));
+      }
+      const row = [f.name, powerStr];
+      res.peaks.forEach(pk => row.push(...(u === "eV"
+        ? [pk.c.toFixed(5), (pk.w * 1000).toFixed(2)] : [pk.c.toFixed(2), pk.w.toFixed(2)]),
+        pk.a.toFixed(2), pk.area.toFixed(2), pk.f.toFixed(3)));
+      if (n >= 2) row.push(u === "eV" ? ((res.peaks[0].c - res.peaks[1].c) * 1000).toFixed(2) : (res.peaks[1].c - res.peaks[0].c).toFixed(2));
+      row.push(res.bg.toFixed(2), res.r2.toFixed(4), "Success");
+      rows.push(row); ok++;
+      S.x = d.x; S.y = d.y; S.original = d.original; S.raw = raw; S.fileName = f.name;
+      S.fit = {res, unit: u, x: d.x.slice(), y: d.y.slice(), name: f.name};
+      let title = `Batch Fit: ${f.name}`; if (power !== null) title += ` (Power: ${power})`;
+      await drawResult(res, false, title, res.r2);
+      plots.file(`${baseName(f.name)}_fit.png`, await plotPng(), {base64: true});
+    } catch (err) {
+      rows.push([f.name, powerStr, ...Array(n * 5 + (n >= 2 ? 1 : 0)).fill(""), "", "", "Error: " + err.message]);
+    }
+  }
+  $("fileName").textContent = S.fileName || "尚未選擇檔案"; refreshButtons();
+
+  const header = ["Filename", "Power"];
+  for (let i = 1; i <= n; i++) header.push(...(u === "eV" ? [`P${i}_Energy(eV)`, `P${i}_FWHM(meV)`] : [`P${i}_Wave(nm)`, `P${i}_FWHM(nm)`]),
+    `P${i}_Amp`, `P${i}_Area`, `P${i}_LorFrac`);
+  if (n >= 2) header.push(u === "eV" ? "Binding_Energy(meV)" : "Shift(nm)");
+  header.push("Background", "R_Squared", "Status");
+  zip.file("batch_summary.csv", "﻿" + [header, ...rows].map(csvRow).join("\n") + "\n");
+
+  let slopeMsg = "";
+  if (calc && slope.P.length > 1) {
+    const s = await py("slope", slope);
+    const marker = ["circle", "square", "triangle-up"], col = ["blue", "green", "red"];
+    const tr = [];
+    const lo = Math.min(...s.logP), hi = Math.max(...s.logP);
+    slopeMsg = "\n\n[斜率計算完成]";
+    s.fits.forEach((ft, i) => {
+      tr.push({x: s.logP, y: ft.logA, mode: "markers", name: `${PEAK_NAMES[i]} Area`, marker: {symbol: marker[i], color: col[i], size: 9}});
+      tr.push({x: [lo, hi], y: [ft.slope * lo + ft.intercept, ft.slope * hi + ft.intercept], mode: "lines",
+        name: `Fit ${PEAK_SHORT[i]}: α=${ft.slope.toFixed(2)}, R²=${ft.r2.toFixed(2)}`, line: {color: col[i]}});
+      slopeMsg += `\n${PEAK_SHORT[i]} 峰斜率: ${ft.slope.toFixed(2)}`;
+    });
+    $("slopeCard").style.display = "block";
+    await Plotly.react("slopePlot", tr, {
+      title: {text: `Power-Dependent Emission (${n} Peaks)`}, xaxis: {title: {text: "Log(Power)"}, showgrid: true, griddash: "dot", showline: true, mirror: true, zeroline: false},
+      yaxis: {title: {text: "Log(Area)"}, showgrid: true, griddash: "dot", showline: true, mirror: true, zeroline: false},
+      legend: {x: 0.01, y: 0.99, bgcolor: "rgba(255,255,255,.85)"}, margin: {l: 70, r: 20, t: 55, b: 60}}, plotCfg);
+    plots.file("Power_Dependent_Slope_Fit.png", await plotPng("slopePlot"), {base64: true});
+  }
+  $("prog").firstElementChild.style.width = "100%";
+  download(await zip.generateAsync({type: "blob"}), "batch_results.zip");
+  setTimeout(() => { $("prog").style.display = "none"; }, 800);
+  log(`批次處理完成！成功 ${ok}/${files.length} 個檔案。\n總表與圖檔已打包為 batch_results.zip。${slopeMsg}`);
+};
+
+// ============================ 啟動 ============================
+drawRaw(); bindPlotClick();
+initPython().then(() => { $("loader").style.display = "none"; })
+  .catch(e => { $("loaderMsg").innerHTML = "⚠️ 運算引擎載入失敗：" + e.message + "<br>請確認網路連線後重新整理頁面。"; });
+</script>
+</body>
+</html>
