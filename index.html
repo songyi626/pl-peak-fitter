@@ -315,12 +315,23 @@ async function reprocess(suffix = "") {
   refreshButtons(); drawRaw(suffix);
 }
 
+// 若 X 峰初始位置落在資料範圍外，自動移到最強點附近 (避免擬合在沒有訊號的區域)
+function autoPlacePeaks() {
+  const lo = S.x[0], hi = S.x.at(-1), exC = parseFloat($("ex_c").value);
+  if (!Number.isNaN(exC) && exC >= lo && exC <= hi) return "";
+  let k = 0; S.y.forEach((v, i) => { if (v > S.y[k]) k = i; });
+  const eV = unit() === "eV", c = S.x[k], fmt = v => eV ? v.toFixed(3) : v.toFixed(1);
+  const dBx = eV ? -0.04 : 1240 / (1240 / c - 0.04) - c, dP3 = eV ? -0.08 : 1240 / (1240 / c - 0.08) - c;
+  $("ex_c").value = fmt(c); $("bx_c").value = fmt(c + dBx); $("p3_c").value = fmt(c + dP3);
+  return `⚠️ 原本的峰位置設定不在這份數據範圍內，已自動改為最強點 ${fmt(c)} ${unit()} 附近 (XX、P3 依序往低能量側排)，請再確認。\n`;
+}
 async function loadMain(name, text) {
   try {
     S.raw = await py("parse", {text}); S.fileName = name;
     $("fileName").textContent = name;
     await reprocess();
-    log("基準檔案匯入成功！\n可從上方選擇要擬合的單位與峰數，\n或按 📍 在圖上點選峰值位置。");
+    const note = autoPlacePeaks();
+    log("基準檔案匯入成功！\n" + note + "可從上方選擇要擬合的單位與峰數，\n或按 📍 在圖上點選峰值位置。");
   } catch (e) { alert("無法讀取檔案。\n錯誤詳情: " + e.message); }
 }
 
