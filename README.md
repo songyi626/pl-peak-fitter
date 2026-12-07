@@ -4,7 +4,9 @@
 
 **🌐 線上版（免安裝）：https://songyi626.github.io/pl-peak-fitter/**
 
-網頁版在瀏覽器中以 [Pyodide](https://pyodide.org) 執行 NumPy／SciPy，擬合核心與桌面版使用同一套 `scipy.optimize.curve_fit` 演算法，結果一致。所有檔案只在本機瀏覽器處理，不會上傳到任何伺服器。
+網頁版為純 JavaScript，開啟即可使用、不需下載任何執行環境。擬合核心 `fitcore.js` 逐行移植自 SciPy `least_squares` 的 Trust Region Reflective 演算法（即 `curve_fit(..., bounds=...)` 的預設方法），模型、初始值與邊界都與桌面版相同。所有檔案只在本機瀏覽器處理，不會上傳到任何伺服器。
+
+**與 SciPy 交叉驗證**（`tests/validate.py`，300 組隨機合成光譜，涵蓋 eV/nm、1–3 峰、三種峰型與各種鎖定組合）：300/300 組的殘差平方和與 SciPy 一致（相對差 < 10⁻⁶）；峰位置最大差 0.0013 meV（eV 模式）／0.0026 nm（nm 模式），FWHM 最大差 0.0036 meV／0.0010 nm，均遠小於顯示精度。
 
 ## 功能
 
@@ -34,7 +36,8 @@ $$
 | 檔案 | 說明 |
 |---|---|
 | `index.html` | 網頁版介面（Plotly 繪圖、JSZip 打包匯出） |
-| `fitter.py` | 擬合核心，由 Pyodide 在瀏覽器中執行 |
+| `fitcore.js` | 擬合核心（模型、前處理、SciPy TRF 移植） |
+| `tests/` | SciPy 參考實作與交叉驗證腳本 |
 | `desktop/spectral_fitter.py` | 原始 Tkinter 桌面版 |
 | `sample/` | 範例光譜 |
 
@@ -47,11 +50,13 @@ python desktop/spectral_fitter.py
 
 ## 本機執行網頁版
 
-瀏覽器不允許直接以 `file://` 讀取 `fitter.py`，請在專案資料夾啟動簡易伺服器：
+直接用瀏覽器開啟 `index.html` 即可（「載入範例光譜」按鈕需透過伺服器，例如 `python -m http.server 8000`）。
+
+## 驗證
 
 ```bash
-python -m http.server 8000
-# 開啟 http://localhost:8000
+pip install numpy scipy   # 另需 Node.js
+python tests/validate.py
 ```
 
 ## License

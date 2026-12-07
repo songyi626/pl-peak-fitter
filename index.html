@@ -6,6 +6,7 @@
 <title>量子點光譜擬合分析工具 · PL Peak Fitter</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="fitcore.js"></script>
 <style>
   :root{
     --bg:#f4f5f7; --panel:#fff; --ink:#1d2433; --muted:#6b7385; --line:#e2e5eb;
@@ -49,10 +50,6 @@
   #plot{height:calc(100vh - 24px);min-height:480px}
   #slopeCard{display:none} #slopePlot{height:520px}
   .checks{display:grid;grid-template-columns:repeat(3,1fr);gap:2px 6px}
-  #loader{position:fixed;right:16px;bottom:16px;max-width:380px;background:#fff;border:1px solid var(--line);border-radius:10px;
-          box-shadow:0 6px 24px rgba(0,0,0,.12);padding:12px 14px;display:flex;gap:12px;align-items:flex-start;z-index:9;font-size:13px}
-  #loader .spin{flex:none;width:22px;height:22px;border-width:3px}
-  #loader.err{border-color:#f3b4b4;background:#fff5f5} #loader.err .spin{display:none}
   .spin{width:34px;height:34px;border:4px solid #d6dbe4;border-top-color:var(--accent);border-radius:50%;animation:r 1s linear infinite}
   @keyframes r{to{transform:rotate(360deg)}}
   .drop{border:2px dashed #cfd4dc;border-radius:8px;padding:10px;text-align:center;color:var(--muted);cursor:pointer}
@@ -64,8 +61,6 @@
 </style>
 </head>
 <body>
-<div id="loader"><div class="spin"></div><div><b>正在載入運算引擎</b> <span id="loaderTime" class="muted"></span>
-  <div id="loaderMsg">準備中…</div><div id="loaderHint" class="small muted" style="margin-top:4px">首次開啟需下載約 30 MB (Pyodide + NumPy + SciPy)，之後會使用瀏覽器快取。載入期間可以先調整參數。</div></div></div>
 
 <div class="app">
 <aside>
@@ -163,7 +158,7 @@
   <h2>5. 擬合結果</h2>
   <pre id="result">請先匯入光譜檔案。</pre>
 
-  <footer>Song-Yi Chan · MIT License · 擬合引擎：SciPy <code>curve_fit</code> (Pyodide)</footer>
+  <footer>Song-Yi Chan · MIT License · 擬合引擎：SciPy <code>curve_fit</code> (TRF) 的 JavaScript 移植</footer>
 </aside>
 
 <main>
@@ -184,39 +179,8 @@ const DEFAULTS = {
   nm: {ex_c:524.1, ex_w:6.6, bx_c:540.0, bx_w:7.0, p3_c:543.8, p3_w:9.0, w_min:1.0, w_max:25.0, be_min:5.0, be_max:25.0},
 };
 
-let pyCall = null;
-// 開發測試用：?api=http://localhost:PORT 時改呼叫本機 CPython 伺服器 (只接受 localhost)
-const apiParam = new URLSearchParams(location.search).get("api");
-const devApi = apiParam && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(apiParam) ? apiParam : null;
-
-function stage(msg) { $("loaderMsg").textContent = msg; }
-async function initPython() {
-  if (devApi) {
-    pyCall = async (name, args) => (await fetch(`${devApi}/${name}`, {method:"POST", body: JSON.stringify(args)})).text();
-    return;
-  }
-  const PYO = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/";
-  stage("① 下載 Pyodide 核心…");
-  const s = document.createElement("script");
-  s.src = PYO + "pyodide.js";
-  await new Promise((ok, err) => { s.onload = ok; s.onerror = () => err(new Error("無法連線到 cdn.jsdelivr.net")); document.head.appendChild(s); });
-  stage("② 啟動 Python 直譯器 (pyodide.asm.wasm)…");
-  const codePromise = fetch("fitter.py", {cache: "no-cache"}).then(r => { if (!r.ok) throw new Error("找不到 fitter.py"); return r.text(); });
-  const pyodide = await loadPyodide({indexURL: PYO});
-  stage("③ 下載 NumPy / SciPy…");
-  await pyodide.loadPackage(["numpy", "scipy"], {messageCallback: m => { if (/^Loading|^Loaded/.test(m)) stage("③ " + m.replace("Loading", "下載中:").replace("Loaded", "已載入:")); }});
-  stage("④ 初始化擬合模組…");
-  pyodide.runPython(await codePromise);
-  const fn = pyodide.globals.get("call");
-  pyCall = async (name, args) => fn(name, JSON.stringify(args));
-}
-let pyReady;
-async function py(name, args) {
-  if (!pyCall) { log("⏳ 運算引擎仍在載入，完成後會自動繼續…"); await pyReady; }
-  const out = JSON.parse(await pyCall(name, args));
-  if (out && out.error) throw new Error(out.error);
-  return out;
-}
+// 擬合核心：fitcore.js (純 JavaScript，移植自 SciPy curve_fit / TRF)
+async function py(name, args) { return FitCore[name](args); }
 
 // ============================ 狀態 ============================
 const $ = id => document.getElementById(id);
@@ -571,16 +535,6 @@ $("fileBatch").onchange = async e => {
 
 // ============================ 啟動 ============================
 drawRaw(); bindPlotClick();
-const t0 = Date.now();
-const tick = setInterval(() => {
-  const sec = Math.round((Date.now() - t0) / 1000);
-  $("loaderTime").textContent = `(${sec} 秒)`;
-  if (sec === 60) $("loaderHint").textContent = "比預期久：可能是網路較慢，或所在網路 (如校園/公司防火牆) 限制了 cdn.jsdelivr.net。可嘗試換網路 (例如手機熱點) 後重新整理。";
-}, 1000);
-pyReady = initPython();
-pyReady.then(() => { clearInterval(tick); $("loader").style.display = "none"; log("運算引擎就緒，請匯入光譜檔案或按「載入範例光譜」。"); })
-  .catch(e => { clearInterval(tick); $("loader").classList.add("err");
-    $("loaderMsg").textContent = "⚠️ 載入失敗：" + e.message; $("loaderHint").textContent = "請確認網路連線後重新整理頁面。"; });
 </script>
 </body>
 </html>

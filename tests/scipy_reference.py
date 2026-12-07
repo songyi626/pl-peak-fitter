@@ -1,8 +1,7 @@
 # -*- coding: utf-8 -*-
 """
-量子點光譜擬合核心 (網頁版)
-在瀏覽器中透過 Pyodide 執行，數學模型與桌面版 (desktop/spectral_fitter.py) 完全相同。
-所有函式皆以 JSON 字串進出，方便 JavaScript 呼叫。
+SciPy 參考實作：與網頁版 fitcore.js 相同的模型、初始值與邊界，
+使用 scipy.optimize.curve_fit 擬合，供 tests/validate.py 交叉驗證 JS 結果。
 """
 import io
 import json
